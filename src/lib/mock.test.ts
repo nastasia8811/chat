@@ -3,15 +3,15 @@ import { buildMockText, mockResponse } from './mock'
 
 describe('buildMockText', () => {
   it('describes the developer in general mode', () => {
-    expect(buildMockText('general')).toContain('Anastasiia Melnyk')
+    expect(buildMockText('general')).toContain('Jane Doe')
   })
 
   it('describes the project in project mode', () => {
-    expect(buildMockText('project', 'movie-explorer')).toContain('FrameIT')
+    expect(buildMockText('project', 'demo-app')).toContain('Demo App')
   })
 
   it('falls back to general text for an unknown project', () => {
-    expect(buildMockText('project', 'nonexistent')).toContain('Anastasiia Melnyk')
+    expect(buildMockText('project', 'nonexistent')).toContain('Jane Doe')
   })
 })
 

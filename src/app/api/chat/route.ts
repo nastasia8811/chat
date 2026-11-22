@@ -42,10 +42,18 @@ export const POST = async (req: Request) => {
 
   if (process.env.CHAT_MOCK === 'true') return mockResponse(mode, projectId, headers)
 
+  let system: string
+  try {
+    system = await buildSystemPrompt(mode, projectId)
+  } catch (error) {
+    console.error('Failed to load portfolio data', error)
+    return errorResponse('Service unavailable', 503, headers)
+  }
+
   try {
     const result = streamText({
       model: anthropic(process.env.CHAT_MODEL || DEFAULT_MODEL),
-      system: buildSystemPrompt(mode, projectId),
+      system,
       messages: await convertToModelMessages(messages),
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       onError: () => console.error('Chat stream failed')

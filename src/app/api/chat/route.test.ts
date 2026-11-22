@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { streamText } from 'ai'
+import { buildSystemPrompt } from '@/lib/prompt'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { MAX_MESSAGES, MAX_TEXT_LENGTH } from '@/lib/schema'
 import { OPTIONS, POST } from './route'
@@ -18,6 +19,10 @@ vi.mock('ai', () => ({
 
 vi.mock('@ai-sdk/anthropic', () => ({
   anthropic: vi.fn(() => 'mock-model')
+}))
+
+vi.mock('@/lib/prompt', () => ({
+  buildSystemPrompt: vi.fn(() => Promise.resolve('system prompt'))
 }))
 
 vi.mock('@/lib/rate-limit', () => ({
@@ -45,6 +50,7 @@ describe('POST /api/chat', () => {
     vi.stubEnv('ALLOWED_ORIGINS', ORIGIN)
     vi.stubEnv('CHAT_MOCK', 'true')
     vi.mocked(checkRateLimit).mockResolvedValue(true)
+    vi.mocked(buildSystemPrompt).mockResolvedValue('system prompt')
   })
 
   afterEach(() => {
@@ -133,7 +139,27 @@ describe('POST /api/chat', () => {
     const res = await POST(makeRequest({ messages: [userMessage()] }))
     expect(res.status).toBe(200)
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN)
-    expect(streamText).toHaveBeenCalledWith(expect.objectContaining({ maxOutputTokens: 600 }))
+    expect(streamText).toHaveBeenCalledWith(
+      expect.objectContaining({ maxOutputTokens: 600, system: 'system prompt' })
+    )
+  })
+
+  it('returns 503 when portfolio data cannot be loaded', async () => {
+    vi.stubEnv('CHAT_MOCK', 'false')
+    vi.mocked(buildSystemPrompt).mockRejectedValue(new Error('down'))
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await POST(makeRequest({ messages: [userMessage()] }))
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN)
+    expect(await res.json()).toEqual({ error: 'Service unavailable' })
+    expect(streamText).not.toHaveBeenCalled()
+    expect(consoleError).toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  it('does not load portfolio data in mock mode', async () => {
+    await POST(makeRequest({ messages: [userMessage()] }))
+    expect(buildSystemPrompt).not.toHaveBeenCalled()
   })
 })
 

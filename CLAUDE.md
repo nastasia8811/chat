@@ -2,10 +2,11 @@
 
 ## What this is
 
-`chat` is a standalone AI chat API that answers questions about Anastasiia Melnyk's experience and projects. It powers the chat widget on her portfolio (`nastasia8811/My-Portfolio`), which calls it over HTTP. This repo contains **only the API** — no UI.
+`chat` is a standalone AI chat API that answers questions about Anastasiia Melnyk's experience and projects. It powers the chat widget on her portfolio (`nastasia8811/My-Portfolio`), which calls it over HTTP. This repo contains **only the chat logic** — no UI and no portfolio content. Content comes from the consuming site: the API loads it at runtime from `PORTFOLIO_DATA_URL` (the portfolio's `GET /api/portfolio`).
 
 ```
-Portfolio (browser) → POST /api/chat → CORS check → rate limit → validation → Anthropic (streamed)
+Portfolio (browser) → POST /api/chat → CORS check → rate limit → validation
+                    → load portfolio data (PORTFOLIO_DATA_URL, cached 1h) → Anthropic (streamed)
 ```
 
 ## Tech Stack
@@ -33,8 +34,9 @@ src/
     ├── mock.ts              # mock streaming response (CHAT_MOCK=true)
     ├── cors.ts              # allowed-origin check and CORS headers
     ├── rate-limit.ts        # per-IP rate limiter
-    ├── data.ts              # data accessors
-    └── portfolio-data.ts    # portfolio content used in the prompt
+    └── data.ts              # loads + validates portfolio data from PORTFOLIO_DATA_URL
+src/test/
+└── fixtures.ts              # small fake dataset for tests and mock mode
 ```
 
 Tests are co-located: `schema.test.ts` next to `schema.ts`, and so on.
@@ -47,7 +49,8 @@ Tests are co-located: `schema.test.ts` next to `schema.ts`, and so on.
 - **CORS** allows only origins listed in `ALLOWED_ORIGINS`. Requests from other origins get `403`.
 - **Rate limiting** runs before any call to Anthropic. Over the limit returns `429`.
 - **Output** is capped with `maxOutputTokens`.
-- The system prompt is built only from `portfolio-data.ts`. User input never goes into the system prompt.
+- The system prompt is built only from portfolio data loaded from `PORTFOLIO_DATA_URL` and validated with `portfolioDataSchema`. User input never goes into the system prompt.
+- If the data can't be loaded or is invalid, return `503 { error: 'Service unavailable' }` and log with `console.error`.
 - Any change to these rules needs a matching test.
 
 ## Request Order in `POST /api/chat`
@@ -55,8 +58,9 @@ Tests are co-located: `schema.test.ts` next to `schema.ts`, and so on.
 1. Check origin → `403`
 2. Rate limit by IP → `429`
 3. Parse JSON and validate with Zod → `400`
-4. Mock mode → mock stream
-5. Build system prompt and call `streamText` → stream with CORS headers
+4. Mock mode → mock stream (fake data, no fetch)
+5. Load portfolio data and build system prompt → `503` on failure
+6. Call `streamText` → stream with CORS headers
 
 ## API Contract
 
@@ -64,7 +68,7 @@ The API is consumed by other repos, so its request and response format is a publ
 
 - **Request** `POST /api/chat`, JSON body: `{ messages: UIMessage[], mode: 'general' | 'project', projectId?: string }`
 - **Response**: Vercel AI SDK UI message stream (works with `useChat` + `DefaultChatTransport` from `@ai-sdk/react`)
-- **Errors**: JSON `{ error: string }` with status `400`, `403`, `429` or `500`
+- **Errors**: JSON `{ error: string }` with status `400`, `403`, `429`, `500` or `503`
 - Do not change the contract in a breaking way. If a breaking change is needed, add a new versioned route (for example `/api/v2/chat`) and keep the old one working.
 - Any contract change must be reflected in the README "API" section in the same commit.
 
@@ -72,7 +76,7 @@ The API is consumed by other repos, so its request and response format is a publ
 
 The chat UI lives in each consuming site, not here. This API must stay UI-agnostic so other sites with their own UI can use it later.
 
-- Keep **logic** (`prompt.ts`, `route.ts`) separate from **content** (`portfolio-data.ts`). Never hardcode personal details outside the data files.
+- This repo holds **no content**. Personal details come only from `PORTFOLIO_DATA_URL`; never hardcode them in `prompt.ts`, `mock.ts` or anywhere else. Edit content in the consuming site (`My-Portfolio/src/data/`).
 - Never assume a single consumer: no portfolio-specific URLs, styles or HTML in responses.
 - Adding a new consuming site should only require adding its origin to `ALLOWED_ORIGINS`.
 - Future: per-site content via a `siteId` field. Do not build this until it is needed, but do not make choices that block it.
@@ -81,13 +85,14 @@ The chat UI lives in each consuming site, not here. This API must stay UI-agnost
 
 Documented in `.env.example`. Keep it in sync when adding a variable.
 
-| Name                | Purpose                                   |
-| ------------------- | ----------------------------------------- |
-| `ANTHROPIC_API_KEY` | Anthropic API key (server only)           |
-| `CHAT_MODEL`        | Model id, has a default in code           |
-| `ALLOWED_ORIGINS`   | Comma-separated allowed origins           |
-| `CHAT_MOCK`         | `true` returns a fake stream, no API cost |
-| `REDIS_URL`         | Rate limiter storage (`redis://` URL)     |
+| Name                 | Purpose                                     |
+| -------------------- | ------------------------------------------- |
+| `ANTHROPIC_API_KEY`  | Anthropic API key (server only)             |
+| `CHAT_MODEL`         | Model id, has a default in code             |
+| `ALLOWED_ORIGINS`    | Comma-separated allowed origins             |
+| `CHAT_MOCK`          | `true` returns a fake stream, no API cost   |
+| `REDIS_URL`          | Rate limiter storage (`redis://` URL)       |
+| `PORTFOLIO_DATA_URL` | Portfolio data JSON from the consuming site |
 
 ## Conventions
 
@@ -102,7 +107,8 @@ Documented in `.env.example`. Keep it in sync when adding a variable.
 
 - Every module in `lib/` has unit tests.
 - `route.test.ts` covers: `400` for `system` role, too-long text and too many messages; `403` for a foreign origin; `429` when the limiter rejects; `200` stream in mock mode.
-- Mock `ai`, `@ai-sdk/anthropic` and the rate limiter. Tests never call real services.
+- Mock `ai`, `@ai-sdk/anthropic`, the rate limiter and `fetch`. Tests never call real services.
+- Use `fakePortfolioData` from `src/test/fixtures.ts`, never real portfolio content.
 
 ## Verification
 

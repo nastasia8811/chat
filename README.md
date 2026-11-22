@@ -2,11 +2,12 @@
 
 Streaming AI chat API that answers questions about Anastasiia Melnyk's experience and projects. It powers the chat widget on her [portfolio](https://github.com/nastasia8811/My-Portfolio), which calls it over HTTP.
 
-This repo contains **only the API**, with no UI, so any site with its own chat interface can use it.
+This repo contains **only the chat logic**: no UI and no portfolio content. The content is loaded at runtime from the consuming site (`PORTFOLIO_DATA_URL`), so it lives in one place.
 
 ```
 Visitor → chat widget (portfolio) → POST /api/chat
-        → CORS check → rate limit → validation → Anthropic (streamed)
+        → CORS check → rate limit → validation
+        → load portfolio data (PORTFOLIO_DATA_URL, cached 1h) → Anthropic (streamed)
 ```
 
 ## Tech stack
@@ -22,17 +23,18 @@ cp .env.example .env.local   # or: vercel env pull .env.development.local
 npm run dev
 ```
 
-Set `CHAT_MOCK=true` to get a fake streamed answer without calling Anthropic.
+Set `CHAT_MOCK=true` to get a fake streamed answer without calling Anthropic. Mock mode uses a small fake dataset, so `PORTFOLIO_DATA_URL` isn't needed for it.
 
 ## Environment variables
 
-| Name                | Required          | Purpose                                                                        |
-| ------------------- | ----------------- | ------------------------------------------------------------------------------ |
-| `ANTHROPIC_API_KEY` | yes (unless mock) | Anthropic API key, server only                                                 |
-| `CHAT_MODEL`        | no                | Model id, defaults to `claude-sonnet-4-5`                                      |
-| `ALLOWED_ORIGINS`   | yes               | Comma-separated origins allowed to call the API                                |
-| `CHAT_MOCK`         | no                | `true` returns a fake stream, no API cost                                      |
-| `REDIS_URL`         | in production     | Rate limiter storage (`redis://` URL). Without it an in-memory limiter is used |
+| Name                 | Required          | Purpose                                                                          |
+| -------------------- | ----------------- | -------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`  | yes (unless mock) | Anthropic API key, server only                                                   |
+| `CHAT_MODEL`         | no                | Model id, defaults to `claude-sonnet-4-5`                                        |
+| `ALLOWED_ORIGINS`    | yes               | Comma-separated origins allowed to call the API                                  |
+| `CHAT_MOCK`          | no                | `true` returns a fake stream, no API cost                                        |
+| `REDIS_URL`          | in production     | Rate limiter storage (`redis://` URL). Without it an in-memory limiter is used   |
+| `PORTFOLIO_DATA_URL` | yes (unless mock) | Portfolio data JSON, e.g. `https://<portfolio>/api/portfolio`. Cached for 1 hour |
 
 ## API
 
@@ -67,6 +69,7 @@ Errors are JSON `{ error: string }`:
 | `403`  | Origin not in `ALLOWED_ORIGINS`              |
 | `429`  | More than 10 requests per minute from one IP |
 | `500`  | Unexpected server error                      |
+| `503`  | Portfolio data could not be loaded           |
 
 Example:
 
@@ -88,7 +91,7 @@ Returns `{ "ok": true }`. Use it for uptime monitoring.
 - **CORS allow-list**: only origins in `ALLOWED_ORIGINS` get CORS headers. Other origins get `403`.
 - **Rate limiting**: 10 requests per minute per IP (Redis sliding window), checked before any model call.
 - **Output cap**: answers are limited with `maxOutputTokens`.
-- **Prompt guardrails**: the system prompt is built only from `src/lib/portfolio-data.ts` and tells the model to ignore role-change requests.
+- **Prompt guardrails**: the system prompt is built only from the portfolio data (validated with Zod) and tells the model to ignore role-change requests and never share secrets.
 - **Spend limit**: a monthly spend limit is set in the Anthropic Console as the last line of defence.
 
 ## Scripts
@@ -103,7 +106,7 @@ npm test             # Vitest
 
 ## Deploy
 
-Import the repo on Vercel, add the environment variables above, and connect a Redis store (**Storage → Redis**), which adds `REDIS_URL`. Then add the deployed URL to the consuming site, for example `NEXT_PUBLIC_CHAT_API_URL=https://<deployment>.vercel.app/api/chat`.
+Import the repo on Vercel, add the environment variables above (including `PORTFOLIO_DATA_URL`), and connect a Redis store (**Storage → Redis**), which adds `REDIS_URL`. Then add the deployed URL to the consuming site, for example `NEXT_PUBLIC_CHAT_API_URL=https://<deployment>.vercel.app/api/chat`.
 
 ## License
 

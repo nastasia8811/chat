@@ -1,47 +1,55 @@
-import { describe, it, expect } from 'vitest'
-import { getDeveloperInfo, getProjects, getProjectBySlug } from './data'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fakePortfolioData } from '@/test/fixtures'
+import { getProjectBySlug, loadPortfolioData } from './data'
 
-describe('getDeveloperInfo', () => {
-  it('returns developer, experience, and education', () => {
-    const info = getDeveloperInfo()
-    expect(info).toHaveProperty('developer')
-    expect(info).toHaveProperty('experience')
-    expect(info).toHaveProperty('education')
+const URL = 'https://portfolio.example/api/portfolio'
+
+const mockFetch = (body: unknown, status = 200) =>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(Response.json(body, { status })))
+  )
+
+describe('loadPortfolioData', () => {
+  beforeEach(() => {
+    vi.stubEnv('PORTFOLIO_DATA_URL', URL)
   })
 
-  it('developer has required fields', () => {
-    const { developer } = getDeveloperInfo()
-    expect(developer.name).toBe('Anastasiia Melnyk')
-    expect(developer.title).toBe('Full-stack Engineer')
-    expect(developer.contacts.email).toBeDefined()
-  })
-})
-
-describe('getProjects', () => {
-  it('returns an array of projects', () => {
-    const projects = getProjects()
-    expect(Array.isArray(projects)).toBe(true)
-    expect(projects.length).toBeGreaterThan(0)
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
   })
 
-  it('each project has slug, name, description, and techStack', () => {
-    for (const p of getProjects()) {
-      expect(p.slug).toBeDefined()
-      expect(p.name).toBeDefined()
-      expect(p.description).toBeDefined()
-      expect(Array.isArray(p.techStack)).toBe(true)
-    }
+  it('fetches and validates data from PORTFOLIO_DATA_URL', async () => {
+    mockFetch(fakePortfolioData)
+    await expect(loadPortfolioData()).resolves.toEqual(fakePortfolioData)
+    expect(fetch).toHaveBeenCalledWith(URL, { next: { revalidate: 3600 } })
+  })
+
+  it('throws when PORTFOLIO_DATA_URL is not set', async () => {
+    vi.stubEnv('PORTFOLIO_DATA_URL', '')
+    mockFetch(fakePortfolioData)
+    await expect(loadPortfolioData()).rejects.toThrow('PORTFOLIO_DATA_URL is not set')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('throws when the response is not ok', async () => {
+    mockFetch({ error: 'Not found' }, 404)
+    await expect(loadPortfolioData()).rejects.toThrow('404')
+  })
+
+  it('throws when the data has the wrong shape', async () => {
+    mockFetch({ developer: { name: 'Only a name' } })
+    await expect(loadPortfolioData()).rejects.toThrow()
   })
 })
 
 describe('getProjectBySlug', () => {
   it('returns a project when the slug matches', () => {
-    const project = getProjectBySlug('movie-explorer')
-    expect(project).toBeDefined()
-    expect(project!.name).toBe('FrameIT')
+    expect(getProjectBySlug(fakePortfolioData, 'demo-app')?.name).toBe('Demo App')
   })
 
   it('returns undefined for an unknown slug', () => {
-    expect(getProjectBySlug('nonexistent')).toBeUndefined()
+    expect(getProjectBySlug(fakePortfolioData, 'nonexistent')).toBeUndefined()
   })
 })

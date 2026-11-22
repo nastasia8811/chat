@@ -1,9 +1,10 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from 'ai'
-import { getDeveloperInfo, getProjectBySlug } from '@/lib/data'
+import { getProjectBySlug } from '@/lib/data'
 import type { ChatMode } from '@/lib/schema'
+import { fakePortfolioData } from '@/test/fixtures'
 
 export const buildMockText = (mode: ChatMode, projectId?: string): string => {
-  const { developer, experience } = getDeveloperInfo()
+  const { developer, experience } = fakePortfolioData
   const companies = experience
     .filter(
       e => e.title.toLowerCase().includes('engineer') || e.title.toLowerCase().includes('developer')
@@ -12,7 +13,7 @@ export const buildMockText = (mode: ChatMode, projectId?: string): string => {
     .join(' and ')
 
   if (mode === 'project' && projectId) {
-    const project = getProjectBySlug(projectId)
+    const project = getProjectBySlug(fakePortfolioData, projectId)
     if (project) {
       return `${project.name} is built with ${project.techStack.join(', ')}. ${project.description}`
     }
@@ -21,7 +22,7 @@ export const buildMockText = (mode: ChatMode, projectId?: string): string => {
   return (
     `${developer.name} is a ${developer.title} based in ${developer.location} ` +
     `with ${developer.yearsOfExperience}+ years of experience. ` +
-    `She previously worked at ${companies}. ${developer.summary}`
+    `Previously worked at ${companies}. ${developer.summary}`
   )
 }
 

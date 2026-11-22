@@ -1,24 +1,22 @@
-import {
-  portfolioData,
-  type Developer,
-  type Experience,
-  type Education,
-  type PortfolioProject
-} from '@/lib/portfolio-data'
+import { portfolioDataSchema, type PortfolioData, type PortfolioProject } from '@/lib/schema'
 
-export type DeveloperInfo = {
-  developer: Developer
-  experience: Experience[]
-  education: Education[]
+const REVALIDATE_SECONDS = 3600
+
+// Next.js Data Cache option; typed here so it compiles without Next's global fetch types
+const FETCH_OPTIONS: RequestInit & { next: { revalidate: number } } = {
+  next: { revalidate: REVALIDATE_SECONDS }
 }
 
-export const getDeveloperInfo = (): DeveloperInfo => ({
-  developer: portfolioData.developer,
-  experience: portfolioData.experience,
-  education: portfolioData.education
-})
+/** Loads portfolio content from the consuming site. Throws if it is missing or invalid. */
+export const loadPortfolioData = async (): Promise<PortfolioData> => {
+  const url = process.env.PORTFOLIO_DATA_URL
+  if (!url) throw new Error('PORTFOLIO_DATA_URL is not set')
 
-export const getProjects = (): PortfolioProject[] => portfolioData.projects
+  const res = await fetch(url, FETCH_OPTIONS)
+  if (!res.ok) throw new Error(`Portfolio data request failed with status ${res.status}`)
 
-export const getProjectBySlug = (slug: string): PortfolioProject | undefined =>
-  portfolioData.projects.find(p => p.slug === slug)
+  return portfolioDataSchema.parse(await res.json())
+}
+
+export const getProjectBySlug = (data: PortfolioData, slug: string): PortfolioProject | undefined =>
+  data.projects.find(p => p.slug === slug)
