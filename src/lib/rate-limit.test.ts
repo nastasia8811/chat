@@ -1,5 +1,27 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkRateLimit, createMemoryLimiter, getClientIp, RATE_LIMIT_REQUESTS } from './rate-limit'
+
+const redisMock = vi.hoisted(() => ({
+  exec: vi.fn()
+}))
+
+vi.mock('redis', () => ({
+  createClient: vi.fn(() => {
+    const chain = {
+      zRemRangeByScore: () => chain,
+      zAdd: () => chain,
+      zCard: () => chain,
+      pExpire: () => chain,
+      exec: redisMock.exec
+    }
+    const client = {
+      on: vi.fn(),
+      multi: () => chain,
+      connect: (): Promise<unknown> => Promise.resolve(client)
+    }
+    return client
+  })
+}))
 
 describe('createMemoryLimiter', () => {
   it('allows requests up to the limit and then blocks', () => {
@@ -25,19 +47,50 @@ describe('createMemoryLimiter', () => {
   })
 })
 
-describe('checkRateLimit without Upstash', () => {
+describe('checkRateLimit without Redis', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
   })
 
   it('falls back to the in-memory limiter', async () => {
-    vi.stubEnv('UPSTASH_REDIS_REST_URL', '')
-    vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', '')
+    vi.stubEnv('REDIS_URL', '')
     const key = 'test-ip'
     for (let i = 0; i < RATE_LIMIT_REQUESTS; i++) {
       expect(await checkRateLimit(key)).toBe(true)
     }
     expect(await checkRateLimit(key)).toBe(false)
+  })
+})
+
+describe('checkRateLimit with Redis', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.stubEnv('REDIS_URL', 'redis://localhost:6379')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('allows requests within the limit', async () => {
+    redisMock.exec.mockResolvedValue([0, 1, RATE_LIMIT_REQUESTS, 1])
+    const { checkRateLimit: check } = await import('./rate-limit')
+    expect(await check('redis-ip')).toBe(true)
+  })
+
+  it('blocks requests over the limit', async () => {
+    redisMock.exec.mockResolvedValue([0, 1, RATE_LIMIT_REQUESTS + 1, 1])
+    const { checkRateLimit: check } = await import('./rate-limit')
+    expect(await check('redis-ip')).toBe(false)
+  })
+
+  it('falls back to memory when Redis fails', async () => {
+    redisMock.exec.mockRejectedValue(new Error('down'))
+    const { checkRateLimit: check } = await import('./rate-limit')
+    expect(await check('redis-ip')).toBe(true)
+    expect(console.error).toHaveBeenCalledWith('Rate limiter unavailable, using in-memory fallback')
   })
 })
 

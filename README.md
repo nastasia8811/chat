@@ -11,14 +11,14 @@ Visitor → chat widget (portfolio) → POST /api/chat
 
 ## Tech stack
 
-Next.js 15 (route handlers) · TypeScript · Vercel AI SDK + `@ai-sdk/anthropic` · Zod v4 · Upstash Redis rate limiting · Vitest · ESLint + Prettier · Husky + lint-staged · Vercel
+Next.js 15 (route handlers) · TypeScript · Vercel AI SDK + `@ai-sdk/anthropic` · Zod v4 · Redis rate limiting (`redis`) · Vitest · ESLint + Prettier · Husky + lint-staged · Vercel
 
 ## Getting started
 
 ```bash
 nvm use               # Node 20
 npm install
-cp .env.example .env.local
+cp .env.example .env.local   # or: vercel env pull .env.development.local
 npm run dev
 ```
 
@@ -26,13 +26,13 @@ Set `CHAT_MOCK=true` to get a fake streamed answer without calling Anthropic.
 
 ## Environment variables
 
-| Name                                                  | Required          | Purpose                                                         |
-| ----------------------------------------------------- | ----------------- | --------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`                                   | yes (unless mock) | Anthropic API key, server only                                  |
-| `CHAT_MODEL`                                          | no                | Model id, defaults to `claude-sonnet-4-5`                       |
-| `ALLOWED_ORIGINS`                                     | yes               | Comma-separated origins allowed to call the API                 |
-| `CHAT_MOCK`                                           | no                | `true` returns a fake stream, no API cost                       |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | in production     | Rate limiter storage. Without them an in-memory limiter is used |
+| Name                | Required          | Purpose                                                                        |
+| ------------------- | ----------------- | ------------------------------------------------------------------------------ |
+| `ANTHROPIC_API_KEY` | yes (unless mock) | Anthropic API key, server only                                                 |
+| `CHAT_MODEL`        | no                | Model id, defaults to `claude-sonnet-4-5`                                      |
+| `ALLOWED_ORIGINS`   | yes               | Comma-separated origins allowed to call the API                                |
+| `CHAT_MOCK`         | no                | `true` returns a fake stream, no API cost                                      |
+| `REDIS_URL`         | in production     | Rate limiter storage (`redis://` URL). Without it an in-memory limiter is used |
 
 ## API
 
@@ -86,7 +86,7 @@ Returns `{ "ok": true }`. Use it for uptime monitoring.
 - **Strict validation**: only `user` and `assistant` roles (a client can't inject a `system` message), text parts only, max 20 messages of up to 1000 characters each, and unknown fields are dropped.
 - **Generic errors**: no validation details, stack traces or upstream errors are returned to the client.
 - **CORS allow-list**: only origins in `ALLOWED_ORIGINS` get CORS headers. Other origins get `403`.
-- **Rate limiting**: 10 requests per minute per IP (Upstash Redis sliding window), checked before any model call.
+- **Rate limiting**: 10 requests per minute per IP (Redis sliding window), checked before any model call.
 - **Output cap**: answers are limited with `maxOutputTokens`.
 - **Prompt guardrails**: the system prompt is built only from `src/lib/portfolio-data.ts` and tells the model to ignore role-change requests.
 - **Spend limit**: a monthly spend limit is set in the Anthropic Console as the last line of defence.
@@ -103,7 +103,7 @@ npm test             # Vitest
 
 ## Deploy
 
-Import the repo on Vercel, add the environment variables above, and connect an Upstash Redis store (**Storage → Upstash → Redis**). Then add the deployed URL to the consuming site, for example `NEXT_PUBLIC_CHAT_API_URL=https://<deployment>.vercel.app/api/chat`.
+Import the repo on Vercel, add the environment variables above, and connect a Redis store (**Storage → Redis**), which adds `REDIS_URL`. Then add the deployed URL to the consuming site, for example `NEXT_PUBLIC_CHAT_API_URL=https://<deployment>.vercel.app/api/chat`.
 
 ## License
 

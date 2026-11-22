@@ -14,7 +14,7 @@ Portfolio (browser) → POST /api/chat → CORS check → rate limit → validat
 - **Language**: TypeScript (strict mode)
 - **AI**: Vercel AI SDK (`ai`) + `@ai-sdk/anthropic`, streamed responses
 - **Validation**: Zod v4 (`zod/v4`)
-- **Rate limiting**: `@upstash/ratelimit` + `@upstash/redis`
+- **Rate limiting**: `redis` (node-redis), sliding window on `REDIS_URL`, in-memory fallback
 - **Testing**: Vitest
 - **Linting**: ESLint (flat config) + Prettier
 - **Pre-commit**: Husky + lint-staged
@@ -41,7 +41,7 @@ Tests are co-located: `schema.test.ts` next to `schema.ts`, and so on.
 
 ## Security Rules (never weaken these)
 
-- **Secrets** only come from environment variables. Never hardcode or log `ANTHROPIC_API_KEY` or Upstash tokens. Never commit `.env*` files except `.env.example`.
+- **Secrets** only come from environment variables. Never hardcode or log `ANTHROPIC_API_KEY` or `REDIS_URL`. Never commit `.env*` files except `.env.example`.
 - **Request validation** is strict: only `user` and `assistant` roles are accepted (never `system` from the client), only `text` parts, and message count and text length are capped in `schema.ts`. No `.passthrough()`.
 - **Error responses** are generic (`{ error: 'Invalid request' }`). Never return Zod issues, stack traces or upstream API errors to the client.
 - **CORS** allows only origins listed in `ALLOWED_ORIGINS`. Requests from other origins get `403`.
@@ -81,13 +81,13 @@ The chat UI lives in each consuming site, not here. This API must stay UI-agnost
 
 Documented in `.env.example`. Keep it in sync when adding a variable.
 
-| Name                                                  | Purpose                                   |
-| ----------------------------------------------------- | ----------------------------------------- |
-| `ANTHROPIC_API_KEY`                                   | Anthropic API key (server only)           |
-| `CHAT_MODEL`                                          | Model id, has a default in code           |
-| `ALLOWED_ORIGINS`                                     | Comma-separated allowed origins           |
-| `CHAT_MOCK`                                           | `true` returns a fake stream, no API cost |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Rate limiter storage                      |
+| Name                | Purpose                                   |
+| ------------------- | ----------------------------------------- |
+| `ANTHROPIC_API_KEY` | Anthropic API key (server only)           |
+| `CHAT_MODEL`        | Model id, has a default in code           |
+| `ALLOWED_ORIGINS`   | Comma-separated allowed origins           |
+| `CHAT_MOCK`         | `true` returns a fake stream, no API cost |
+| `REDIS_URL`         | Rate limiter storage (`redis://` URL)     |
 
 ## Conventions
 
@@ -132,7 +132,7 @@ npx tsc --noEmit     # Type check
 - [x] Split `route.ts` into `lib/` modules
 - [x] Strict Zod schema with limits
 - [x] CORS with `ALLOWED_ORIGINS`
-- [x] Upstash rate limiting
+- [x] Redis rate limiting
 - [x] `maxOutputTokens` and generic error responses
 - [x] Tests for all security rules
 - [x] `GET /api/health`

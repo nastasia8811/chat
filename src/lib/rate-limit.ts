@@ -1,27 +1,73 @@
-import { Ratelimit } from '@upstash/ratelimit'
-import { Redis } from '@upstash/redis'
+import { createClient } from 'redis'
 
 export const RATE_LIMIT_REQUESTS = 10
 export const RATE_LIMIT_WINDOW_MS = 60_000
+const REDIS_TIMEOUT_MS = 1500
+const KEY_PREFIX = 'chat:ratelimit:'
 
-let upstashLimiter: Ratelimit | null | undefined
+const createRedis = (url: string) =>
+  createClient({
+    url,
+    // Fail fast instead of queueing commands while disconnected
+    disableOfflineQueue: true,
+    socket: { connectTimeout: REDIS_TIMEOUT_MS }
+  })
 
-const getUpstashLimiter = (): Ratelimit | null => {
-  if (upstashLimiter !== undefined) return upstashLimiter
-  const configured = !!process.env.UPSTASH_REDIS_REST_URL && !!process.env.UPSTASH_REDIS_REST_TOKEN
-  upstashLimiter = configured
-    ? new Ratelimit({
-        redis: Redis.fromEnv(),
-        limiter: Ratelimit.slidingWindow(RATE_LIMIT_REQUESTS, '1 m'),
-        prefix: 'chat'
-      })
-    : null
-  return upstashLimiter
+type RedisClient = ReturnType<typeof createRedis>
+
+let redisPromise: Promise<RedisClient> | null = null
+
+/** One shared connection per server instance, created on first use. */
+const getRedis = (): Promise<RedisClient> | null => {
+  const url = process.env.REDIS_URL
+  if (!url) return null
+
+  if (!redisPromise) {
+    const client = createRedis(url)
+    client.on('error', () => console.error('Redis client error'))
+    redisPromise = client.connect().catch((error: unknown) => {
+      redisPromise = null
+      throw error
+    })
+  }
+
+  return redisPromise
+}
+
+const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Redis timeout')), ms)
+    promise.then(
+      value => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error instanceof Error ? error : new Error('Redis error'))
+      }
+    )
+  })
+
+/** Sliding window: one sorted-set entry per request, scored by timestamp. */
+const redisLimit = async (redis: RedisClient, key: string): Promise<boolean> => {
+  const now = Date.now()
+  const redisKey = `${KEY_PREFIX}${key}`
+
+  const replies = await redis
+    .multi()
+    .zRemRangeByScore(redisKey, 0, now - RATE_LIMIT_WINDOW_MS)
+    .zAdd(redisKey, { score: now, value: `${now}-${Math.random().toString(36).slice(2)}` })
+    .zCard(redisKey)
+    .pExpire(redisKey, RATE_LIMIT_WINDOW_MS)
+    .exec()
+
+  return Number(replies[2]) <= RATE_LIMIT_REQUESTS
 }
 
 /**
  * Fallback for local development or when Redis is unavailable.
- * Each serverless instance has its own memory, so this is weaker than Upstash.
+ * Each serverless instance has its own memory, so this is weaker than Redis.
  */
 export const createMemoryLimiter = (
   limit = RATE_LIMIT_REQUESTS,
@@ -45,12 +91,14 @@ const memoryLimiter = createMemoryLimiter()
 
 /** Returns true when the request is allowed. */
 export const checkRateLimit = async (key: string): Promise<boolean> => {
-  const limiter = getUpstashLimiter()
-  if (!limiter) return memoryLimiter(key)
+  const redis = getRedis()
+  if (!redis) return memoryLimiter(key)
 
   try {
-    const { success } = await limiter.limit(key)
-    return success
+    return await withTimeout(
+      redis.then(client => redisLimit(client, key)),
+      REDIS_TIMEOUT_MS
+    )
   } catch {
     console.error('Rate limiter unavailable, using in-memory fallback')
     return memoryLimiter(key)
