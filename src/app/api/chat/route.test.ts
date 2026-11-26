@@ -77,6 +77,23 @@ describe('POST /api/chat', () => {
     expect(res.status).toBe(200)
   })
 
+  it('accepts a follow-up question after an AI SDK assistant reply', async () => {
+    const res = await POST(
+      makeRequest({
+        messages: [
+          userMessage('Hi', 'msg-1'),
+          {
+            id: 'msg-2',
+            role: 'assistant',
+            parts: [{ type: 'step-start' }, { type: 'text', text: 'a'.repeat(2500), state: 'done' }]
+          },
+          userMessage('Tell me more', 'msg-3')
+        ]
+      })
+    )
+    expect(res.status).toBe(200)
+  })
+
   it('returns 403 for a foreign origin', async () => {
     const res = await POST(makeRequest({ messages: [userMessage()] }, 'https://evil.example'))
     expect(res.status).toBe(403)

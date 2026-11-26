@@ -44,7 +44,7 @@ Request body (JSON):
 
 ```ts
 {
-  messages: UIMessage[]          // 1–20 messages, roles 'user' | 'assistant', text parts only, ≤ 1000 chars each
+  messages: UIMessage[]          // 1–20 messages, roles 'user' | 'assistant'; user: text parts ≤ 1000 chars; assistant: text ≤ 4000 chars (+ 'step-start')
   mode?: 'general' | 'project'   // default 'general'
   projectId?: string             // project slug, used when mode is 'project'
 }
@@ -86,7 +86,7 @@ Returns `{ "ok": true }`. Use it for uptime monitoring.
 
 ## Security
 
-- **Strict validation**: only `user` and `assistant` roles (a client can't inject a `system` message), text parts only, max 20 messages of up to 1000 characters each, and unknown fields are dropped.
+- **Strict validation**: only `user` and `assistant` roles (a client can't inject a `system` message), text parts only (assistant messages may also carry the AI SDK's `step-start` marker, which is dropped), max 20 messages, user text up to 1000 characters and assistant text up to 4000, and unknown fields are dropped.
 - **Generic errors**: no validation details, stack traces or upstream errors are returned to the client.
 - **CORS allow-list**: only origins in `ALLOWED_ORIGINS` get CORS headers. Other origins get `403`.
 - **Rate limiting**: 10 requests per minute per IP (Redis sliding window), checked before any model call.

@@ -44,7 +44,7 @@ Tests are co-located: `schema.test.ts` next to `schema.ts`, and so on.
 ## Security Rules (never weaken these)
 
 - **Secrets** only come from environment variables. Never hardcode or log `ANTHROPIC_API_KEY` or `REDIS_URL`. Never commit `.env*` files except `.env.example`.
-- **Request validation** is strict: only `user` and `assistant` roles are accepted (never `system` from the client), only `text` parts, and message count and text length are capped in `schema.ts`. No `.passthrough()`.
+- **Request validation** is strict: only `user` and `assistant` roles are accepted (never `system` from the client), only `text` parts (assistant messages may also carry `step-start`, which is dropped before the model), and message count and text length are capped in `schema.ts` (user and assistant text have separate limits). No `.passthrough()`.
 - **Error responses** are generic (`{ error: 'Invalid request' }`). Never return Zod issues, stack traces or upstream API errors to the client.
 - **CORS** allows only origins listed in `ALLOWED_ORIGINS`. Requests from other origins get `403`.
 - **Rate limiting** runs before any call to Anthropic. Over the limit returns `429`.
